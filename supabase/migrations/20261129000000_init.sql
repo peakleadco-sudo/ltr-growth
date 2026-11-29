@@ -59,6 +59,22 @@ CREATE TABLE IF NOT EXISTS data_sources (
 	PRIMARY KEY (id)
 );
 
+CREATE TABLE IF NOT EXISTS engine_requests (
+	id VARCHAR(36) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	params JSONB NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	result JSONB, 
+	error TEXT, 
+	requested_by VARCHAR(64), 
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	started_at TIMESTAMP WITH TIME ZONE, 
+	finished_at TIMESTAMP WITH TIME ZONE, 
+	PRIMARY KEY (id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_engine_requests_status ON engine_requests (status);
+
 CREATE TABLE IF NOT EXISTS entity_xref (
 	id SERIAL NOT NULL, 
 	entity_type VARCHAR(16) NOT NULL, 
@@ -91,11 +107,11 @@ CREATE TABLE IF NOT EXISTS injuries (
 	UNIQUE (league_id, season, week, player_id, source)
 );
 
+CREATE INDEX IF NOT EXISTS ix_injuries_league_id ON injuries (league_id);
+
 CREATE INDEX IF NOT EXISTS ix_injuries_player_id ON injuries (player_id);
 
 CREATE INDEX IF NOT EXISTS ix_injuries_team_id ON injuries (team_id);
-
-CREATE INDEX IF NOT EXISTS ix_injuries_league_id ON injuries (league_id);
 
 CREATE TABLE IF NOT EXISTS job_runs (
 	id VARCHAR(36) NOT NULL, 
@@ -109,6 +125,15 @@ CREATE TABLE IF NOT EXISTS job_runs (
 );
 
 CREATE INDEX IF NOT EXISTS ix_job_runs_job ON job_runs (job);
+
+CREATE TABLE IF NOT EXISTS model_artifacts (
+	artifact_path VARCHAR(512) NOT NULL, 
+	sha256 VARCHAR(64) NOT NULL, 
+	size_bytes INTEGER NOT NULL, 
+	content BYTEA NOT NULL, 
+	created_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (artifact_path)
+);
 
 CREATE TABLE IF NOT EXISTS model_performance (
 	id SERIAL NOT NULL, 
@@ -163,11 +188,21 @@ CREATE TABLE IF NOT EXISTS player_statistics (
 	UNIQUE (game_id, player_id, source)
 );
 
-CREATE INDEX IF NOT EXISTS ix_player_statistics_team_id ON player_statistics (team_id);
-
 CREATE INDEX IF NOT EXISTS ix_player_statistics_game_id ON player_statistics (game_id);
 
 CREATE INDEX IF NOT EXISTS ix_player_statistics_player_id ON player_statistics (player_id);
+
+CREATE INDEX IF NOT EXISTS ix_player_statistics_team_id ON player_statistics (team_id);
+
+CREATE TABLE IF NOT EXISTS research_reports (
+	id SERIAL NOT NULL, 
+	sport_id VARCHAR(16) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	payload JSONB NOT NULL, 
+	generated_at TIMESTAMP WITH TIME ZONE NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (sport_id, kind)
+);
 
 CREATE TABLE IF NOT EXISTS simulation_results (
 	id VARCHAR(36) NOT NULL, 
@@ -183,9 +218,9 @@ CREATE TABLE IF NOT EXISTS simulation_results (
 	PRIMARY KEY (id)
 );
 
-CREATE INDEX IF NOT EXISTS ix_simulation_results_prediction_id ON simulation_results (prediction_id);
-
 CREATE INDEX IF NOT EXISTS ix_simulation_results_game_id ON simulation_results (game_id);
+
+CREATE INDEX IF NOT EXISTS ix_simulation_results_prediction_id ON simulation_results (prediction_id);
 
 CREATE TABLE IF NOT EXISTS sports (
 	id VARCHAR(16) NOT NULL, 
@@ -270,17 +305,17 @@ CREATE TABLE IF NOT EXISTS games (
 
 CREATE INDEX IF NOT EXISTS ix_games_league_season ON games (league_id, season);
 
+CREATE INDEX IF NOT EXISTS ix_games_away_team_id ON games (away_team_id);
+
 CREATE INDEX IF NOT EXISTS ix_games_start_time_utc ON games (start_time_utc);
 
 CREATE INDEX IF NOT EXISTS ix_games_game_date ON games (game_date);
 
-CREATE INDEX IF NOT EXISTS ix_games_away_team_id ON games (away_team_id);
-
-CREATE INDEX IF NOT EXISTS ix_games_league_id ON games (league_id);
-
 CREATE INDEX IF NOT EXISTS ix_games_season ON games (season);
 
 CREATE INDEX IF NOT EXISTS ix_games_home_team_id ON games (home_team_id);
+
+CREATE INDEX IF NOT EXISTS ix_games_league_id ON games (league_id);
 
 CREATE TABLE IF NOT EXISTS historical_market_data (
 	id SERIAL NOT NULL, 
@@ -348,13 +383,13 @@ CREATE TABLE IF NOT EXISTS predictions (
 	FOREIGN KEY(game_id) REFERENCES games (id)
 );
 
-CREATE INDEX IF NOT EXISTS ix_predictions_game_id ON predictions (game_id);
-
-CREATE INDEX IF NOT EXISTS ix_predictions_kind_sport ON predictions (kind, sport_id);
-
 CREATE INDEX IF NOT EXISTS ix_predictions_created_at ON predictions (created_at);
 
 CREATE INDEX IF NOT EXISTS ix_predictions_sport_id ON predictions (sport_id);
+
+CREATE INDEX IF NOT EXISTS ix_predictions_game_id ON predictions (game_id);
+
+CREATE INDEX IF NOT EXISTS ix_predictions_kind_sport ON predictions (kind, sport_id);
 
 CREATE TABLE IF NOT EXISTS team_statistics (
 	id SERIAL NOT NULL, 
@@ -370,9 +405,9 @@ CREATE TABLE IF NOT EXISTS team_statistics (
 	FOREIGN KEY(team_id) REFERENCES teams (id)
 );
 
-CREATE INDEX IF NOT EXISTS ix_team_statistics_game_id ON team_statistics (game_id);
-
 CREATE INDEX IF NOT EXISTS ix_team_statistics_team_id ON team_statistics (team_id);
+
+CREATE INDEX IF NOT EXISTS ix_team_statistics_game_id ON team_statistics (game_id);
 
 CREATE TABLE IF NOT EXISTS weather_data (
 	id SERIAL NOT NULL, 
@@ -458,17 +493,23 @@ alter table backtesting_results enable row level security;
 
 alter table data_sources enable row level security;
 
+alter table engine_requests enable row level security;
+
 alter table entity_xref enable row level security;
 
 alter table injuries enable row level security;
 
 alter table job_runs enable row level security;
 
+alter table model_artifacts enable row level security;
+
 alter table model_performance enable row level security;
 
 alter table model_versions enable row level security;
 
 alter table player_statistics enable row level security;
+
+alter table research_reports enable row level security;
 
 alter table simulation_results enable row level security;
 

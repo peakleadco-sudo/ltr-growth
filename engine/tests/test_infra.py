@@ -196,3 +196,74 @@ def test_point_in_time_rolling_features():
     long2.loc[3, "x"] = 999
     r2 = rolling_features(long2, ["x"], halflife=2, shrink_k=0.0)
     pd.testing.assert_series_equal(r["ewm_x"].iloc[:4], r2["ewm_x"].iloc[:4])
+
+
+@pytest.mark.pg
+def test_dashboard_access_policies():
+    """Signed-in users can read research data and queue only their own requests; nothing else."""
+    from pathlib import Path
+
+    url = os.environ["TEST_PG_URL"]
+    try:
+        eng = create_engine(url)
+        eng.connect().close()
+    except Exception as e:
+        pytest.skip(f"no test postgres: {e}")
+    root = Path(__file__).resolve().parents[2] / "supabase/migrations"
+    raw = eng.raw_connection()
+    cur = raw.cursor()
+    cur.execute("drop schema public cascade; create schema public;")
+    cur.execute("do $$ begin if not exists (select 1 from pg_roles where rolname='authenticated') then "
+                "create role authenticated; end if; end $$; create schema if not exists auth; "
+                "create or replace function auth.uid() returns uuid language sql stable as "
+                "'select nullif(current_setting(''request.jwt.claim.sub'', true), '''')::uuid'; "
+                "grant usage on schema public, auth to authenticated;")
+    cur.execute((root / "20261129000000_init.sql").read_text())
+    cur.execute((root / "20261129120000_dashboard_access.sql").read_text())
+    raw.commit()
+    raw.close()
+    me, other = "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+    with eng.begin() as c:
+        c.execute(text("insert into sports(id,name,active) values ('NFL','NFL',true)"))
+        c.execute(text("insert into model_artifacts(artifact_path,sha256,size_bytes,content,created_at) values ('a','x',1,'\\x00',now())"))
+
+    def as_user(sql, params=None):
+        with eng.begin() as c:
+            c.execute(text("set local role authenticated"))
+            c.execute(text(f"set local request.jwt.claim.sub = '{me}'"))
+            res = c.execute(text(sql), params or {})
+            return res.fetchall() if res.returns_rows else None
+
+    assert as_user("select id from sports") == [("NFL",)]
+    try:  # private: denied outright here, or zero rows where Supabase's default grants exist
+        assert as_user("select * from model_artifacts") == []
+    except Exception as e:
+        assert "permission denied" in str(e)
+    as_user("insert into engine_requests(id,kind,params,status,requested_by,created_at) "
+            "values ('r1','simulate','{}','queued',:u,now())", {"u": me})
+    assert as_user("select id from engine_requests") == [("r1",)]
+    with pytest.raises(Exception):
+        as_user("insert into engine_requests(id,kind,params,status,requested_by,created_at) "
+                "values ('r2','simulate','{}','queued',:u,now())", {"u": other})
+    with pytest.raises(Exception):
+        as_user("insert into engine_requests(id,kind,params,status,requested_by,created_at) "
+                "values ('r3','drop_tables','{}','queued',:u,now())", {"u": me})
+    with pytest.raises(Exception):
+        as_user("insert into sports(id,name,active) values ('X','x',true)")
+    assert as_user("select count(*) from v_upcoming_forecasts") == [(0,)]
+
+
+def test_request_queue_processes_and_records_failures():
+    from sportsintel.db.schema import EngineRequest
+    from sportsintel.jobs import process_requests
+
+    with session_scope() as s:
+        s.add(EngineRequest(id="q-bad", kind="job", params={"name": "drop_everything"}, status="queued"))
+        s.add(EngineRequest(id="q-sim", kind="simulate", params={"sport": "NFL", "home": "NFL-A", "away": "NFL-B"}, status="queued"))
+    out = process_requests()
+    st = {r["id"]: r["status"] for r in out["processed"]}
+    assert st["q-bad"] == "failed"
+    assert st["q-sim"] == "done"  # completes with an explicit "unavailable" result (no models in unit DB)
+    with session_scope() as s:
+        assert "not allowed" in s.get(EngineRequest, "q-bad").error
+        assert s.get(EngineRequest, "q-sim").result["status"] == "unavailable"

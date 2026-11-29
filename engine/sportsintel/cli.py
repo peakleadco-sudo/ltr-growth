@@ -10,6 +10,10 @@
   publish-backtests NFL|NBA     store champion backtest predictions (kind=backtest) for history pages
   forecast GAME_ID              produce (and store) a forecast for one game
   job NAME [SPORT]              run an automation job (refresh_data, morning, stage_check, ...)
+  bootstrap [--full] [--skip-nba] [--trials N]
+                                first-time setup in one command: tables, data, validation, backtests,
+                                research studies, champion deployment (free-tier data sizes by default)
+  process-requests              run queued dashboard requests (simulations, forecasts, jobs)
   serve [port]                  run the API server
   scheduler                     run the built-in scheduler (alternative to n8n)
 """
@@ -23,6 +27,37 @@ import sys
 
 def _print(x):
     print(json.dumps(x, indent=2, default=str))
+
+
+def bootstrap(full: bool = False, skip_nba: bool = False, trials: int = 15) -> dict:
+    """One-time setup. Default sizes fit Supabase Free (500 MB): NFL player box scores from 2021 and
+    NBA player box scores from 2019 (quarterback history comes from compact play-by-play summaries)."""
+    from .db.session import init_db
+    from .ingest import nba, nfl
+    from .ingest.common import seed_reference
+    from .jobs import test_integrations
+    from .pipeline import deploy_champions, publish_backtest_history
+    from .research import reselect, run_full_backtest
+    from .research_extra import run_all
+    from .validation import validate_data
+
+    out: dict = {}
+    init_db()
+    seed_reference()
+    out["integrations"] = test_integrations()
+    out["nfl_ingest"] = nfl.ingest_all(player_first_season=2018 if full else 2021)
+    out["nfl_validation"] = {k: v for k, v in validate_data("NFL").items() if k != "issues"}
+    sports = ["NFL"] if skip_nba else ["NFL", "NBA"]
+    if not skip_nba:
+        out["nba_ingest"] = nba.ingest_all(box_min_season=2010 if full else 2019)
+        out["nba_validation"] = {k: v for k, v in validate_data("NBA").items() if k != "issues"}
+    for sp in sports:
+        run_full_backtest(sp, n_trials=trials)
+        out[f"{sp}_champions"] = reselect(sp)
+        out[f"{sp}_research"] = run_all(sp)
+        out[f"{sp}_deploy"] = deploy_champions(sp, n_trials=trials)
+        out[f"{sp}_backtest_history"] = publish_backtest_history(sp)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -86,6 +121,13 @@ def main(argv: list[str] | None = None) -> int:
         from .jobs import run_job
 
         _print(run_job(args[0], args[1].upper() if len(args) > 1 else "NFL"))
+    elif cmd == "process-requests":
+        from .jobs import process_requests
+
+        _print(process_requests())
+    elif cmd == "bootstrap":
+        _print(bootstrap(full="--full" in args, skip_nba="--skip-nba" in args,
+                         trials=int(args[args.index("--trials") + 1]) if "--trials" in args else 15))
     elif cmd == "serve":
         import uvicorn
 

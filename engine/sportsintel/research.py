@@ -29,6 +29,51 @@ def reports_dir() -> Path:
     return p
 
 
+def save_report(sport: str, kind: str, payload: dict) -> None:
+    """Write a research report to disk and to the `research_reports` table."""
+    from .agents.core import _jsonable
+    from .db.repo import upsert
+    from .db.schema import ResearchReport
+
+    clean = _jsonable(json.loads(json.dumps(payload, default=str)))
+    name = f"{sport}_backtest.json" if kind == "backtest" else f"{sport}_{kind}.json"
+    (reports_dir() / name).write_text(json.dumps(clean, indent=2))
+    with session_scope() as s:
+        upsert(s, ResearchReport, [{"sport_id": sport, "kind": kind, "payload": clean,
+                                    "generated_at": dt.datetime.now(dt.timezone.utc)}], ["sport_id", "kind"])
+
+
+def load_any_report(sport: str, kind: str) -> dict | None:
+    name = f"{sport}_backtest.json" if kind == "backtest" else f"{sport}_{kind}.json"
+    p = reports_dir() / name
+    if p.exists():
+        return json.loads(p.read_text())
+    from sqlalchemy import select
+
+    from .db.schema import ResearchReport
+
+    with session_scope() as s:
+        row = s.execute(select(ResearchReport).where(ResearchReport.sport_id == sport, ResearchReport.kind == kind)).scalar_one_or_none()
+        return row.payload if row else None
+
+
+def champion_pooled(report: dict, pg: pd.DataFrame) -> dict:
+    from .evaluation import reliability
+
+    out = {}
+    for t in ("home_win", "margin", "total"):
+        champ = report["champions"][t]["champion"]
+        d = pg[(pg.target == t) & (pg.model == champ)]
+        if t == "home_win":
+            d = d[d.actual != 0.5]
+            out[t] = {"model": champ, "reliability": reliability(d.pred.values, d.actual.values)}
+        else:
+            e = d.pred - d.actual
+            out[t] = {"model": champ, "abs_error_quantiles": {str(q): float(e.abs().quantile(q)) for q in (0.5, 0.8, 0.95)},
+                      "bias": float(e.mean())}
+    return out
+
+
 def build_features(sport: str):
     if sport == "NFL":
         from .features.nfl import build_features as b
@@ -115,7 +160,8 @@ def run_full_backtest(sport: str, n_trials: int = 15, last_test: int | None = No
         "per_game_path": res["per_game_path"],
         "feature_notes": meta.get("notes", []),
     }
-    (reports_dir() / f"{sport}_backtest.json").write_text(json.dumps(report, indent=2, default=str))
+    report["champion_pooled"] = champion_pooled(report, pg)
+    save_report(sport, "backtest", report)
     with session_scope() as s:
         sp = s.get(Sport, sport)
         if sp:
@@ -126,8 +172,7 @@ def run_full_backtest(sport: str, n_trials: int = 15, last_test: int | None = No
 
 
 def load_report(sport: str) -> dict | None:
-    p = reports_dir() / f"{sport}_backtest.json"
-    return json.loads(p.read_text()) if p.exists() else None
+    return load_any_report(sport, "backtest")
 
 
 def reselect(sport: str) -> dict:
@@ -138,5 +183,6 @@ def reselect(sport: str) -> dict:
     rep["activation"] = dict(zip(("active", "reason"), activation_decision(rep["champions"], rep["pooled"])))
     rep["market_benchmark"] = market_benchmark(sport, pg, rep["champions"]["home_win"]["champion"])
     rep["reselected_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    (reports_dir() / f"{sport}_backtest.json").write_text(json.dumps(rep, indent=2, default=str))
+    rep["champion_pooled"] = champion_pooled(rep, pg)
+    save_report(sport, "backtest", rep)
     return {t: v["champion"] for t, v in rep["champions"].items()}

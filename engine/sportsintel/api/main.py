@@ -215,14 +215,12 @@ def players_search(sport: str = "NFL", q: str = Query(..., min_length=2)) -> lis
 @app.get("/players/{player_id}", dependencies=auth)
 def player(player_id: str, sport: str = "NFL") -> dict:
     from ..players import player_profile
-    from ..research import reports_dir
+    from ..research import load_any_report
 
     out = player_profile(sport.upper(), player_id)
-    p = reports_dir() / f"{sport.upper()}_players.json"
-    if p.exists():
-        import json
-
-        out["projection_validation"] = json.loads(p.read_text())
+    val = load_any_report(sport.upper(), "players")
+    if val:
+        out["projection_validation"] = val
     return _jsonable(out)
 
 
@@ -263,16 +261,14 @@ def backtest_report(sport: str) -> dict:
 
 @app.get("/research/{sport}/{name}", dependencies=auth)
 def research_file(sport: str, name: str) -> dict:
-    import json
+    from ..research import load_any_report
 
-    from ..research import reports_dir
-
-    if name not in ("players", "factors", "weather"):
+    if name not in ("players", "factors", "weather", "performance"):
         raise HTTPException(404, "unknown report")
-    p = reports_dir() / f"{sport.upper()}_{name}.json"
-    if not p.exists():
+    r = load_any_report(sport.upper(), name)
+    if r is None:
         raise HTTPException(404, "report not generated yet")
-    return json.loads(p.read_text())
+    return r
 
 
 @app.get("/models", dependencies=auth)

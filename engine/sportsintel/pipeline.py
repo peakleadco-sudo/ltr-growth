@@ -372,7 +372,7 @@ def lineup_scenarios(sport: str, ctx: ForecastContext) -> tuple[list | None, flo
     if not listed:
         return None, max(certainty, 0.0), 0.0
     b, base = ctx.bundle, ctx.row
-    mname, tname = ctx.versions["margin"].model_type, ctx.versions["total"].model_type
+    mname, tname = registry.score_margin_model(ctx.versions), ctx.versions["total"].model_type
     ch = ctx.versions["home_win"].model_type
     scen, probs = [], []
     import itertools
@@ -568,10 +568,9 @@ def decide_and_publish(ctx: ForecastContext, save: bool = True, explain: bool = 
 
 def _player_projections(ctx: ForecastContext) -> list[dict]:
     from .players import project_for_game
-    from .research import reports_dir
+    from .research import load_any_report
 
-    p = reports_dir() / f"{ctx.sport}_players.json"
-    val = json.loads(p.read_text()) if p.exists() else None
+    val = load_any_report(ctx.sport, "players")
     try:
         return project_for_game(ctx.sport, [ctx.game["home_team_id"], ctx.game["away_team_id"]],
                                 pd.Timestamp(ctx.game["game_date"]), val)

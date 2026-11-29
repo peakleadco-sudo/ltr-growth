@@ -21,6 +21,7 @@ import uuid
 from sqlalchemy import (
     JSON,
     Date,
+    LargeBinary,
     Boolean,
     DateTime,
     Float,
@@ -385,6 +386,48 @@ class JobRun(Base):
     finished_at: Mapped[dt.datetime | None] = mapped_column(TS)
     detail: Mapped[dict | None] = mapped_column(JsonType)
     error: Mapped[str | None] = mapped_column(Text)
+
+
+class ModelArtifact(Base):
+    """Serialized model bundles stored in the database, so stateless runners
+    (GitHub Actions, containers without disks) can load the exact champion."""
+
+    __tablename__ = "model_artifacts"
+    artifact_path: Mapped[str] = mapped_column(String(512), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
+
+
+class ResearchReport(Base):
+    """Latest research outputs (backtest, factor study, weather, player validation,
+    live performance) as JSON for dashboards that read the database directly."""
+
+    __tablename__ = "research_reports"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sport_id: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(32))  # backtest | factors | weather | players | performance
+    payload: Mapped[dict] = mapped_column(JsonType)
+    generated_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
+    __table_args__ = (UniqueConstraint("sport_id", "kind"),)
+
+
+class EngineRequest(Base):
+    """On-demand work queued by the dashboard (simulation, forecast, job) and
+    processed by the engine runner (`sportsintel process-requests`)."""
+
+    __tablename__ = "engine_requests"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    kind: Mapped[str] = mapped_column(String(16))  # simulate | forecast | job
+    params: Mapped[dict] = mapped_column(JsonType)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued|running|done|failed
+    result: Mapped[dict | None] = mapped_column(JsonType)
+    error: Mapped[str | None] = mapped_column(Text)
+    requested_by: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[dt.datetime] = mapped_column(TS, default=utcnow)
+    started_at: Mapped[dt.datetime | None] = mapped_column(TS)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(TS)
 
 
 ALL_TABLES = [t.name for t in Base.metadata.sorted_tables]

@@ -79,6 +79,12 @@ class ForecastContext:
     outputs: dict = field(default_factory=dict)
 
 
+def _score_margin(champs) -> str:
+    from ..registry import score_margin_model
+
+    return score_margin_model(champs)
+
+
 def _q(sql: str, params: dict) -> pd.DataFrame:
     if get_engine().dialect.name == "sqlite":
         from sqlalchemy import text
@@ -311,7 +317,7 @@ def ml_agent(ctx: ForecastContext) -> Finding:
     p_ch = probs.get(ch)
     non_baseline = [v for k, v in probs.items() if k not in ("home_rate_baseline",)]
     f.data = {"champions": champs, "p_home_win": p_ch, "prob_by_model": probs, "margin_by_model": margins,
-              "total_by_model": totals, "champion_margin": margins.get(champs.get("margin")),
+              "total_by_model": totals, "champion_margin": margins.get(_score_margin(champs)), "score_margin_model": _score_margin(champs),
               "champion_total": totals.get(champs.get("total")),
               "agreement": {"prob_sd": float(np.std(non_baseline)), "prob_range": [float(min(non_baseline)), float(max(non_baseline))],
                             "n_models": len(non_baseline),
@@ -337,7 +343,7 @@ def simulation_agent(ctx: ForecastContext, scenarios: list | None = None) -> Fin
     f = Finding("simulation")
     ml = ctx.findings["machine_learning"].data
     b = ctx.bundle
-    mname, tname = ctx.versions["margin"].model_type, ctx.versions["total"].model_type
+    mname, tname = _score_margin(ctx.versions), ctx.versions["total"].model_type
     rm = np.asarray(b.resid.get(mname, {}).get("margin", []), float)
     rt = np.asarray(b.resid.get(tname, {}).get("total", []), float)
     n = min(len(rm), len(rt))

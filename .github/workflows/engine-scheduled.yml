@@ -1,0 +1,77 @@
+name: Engine - scheduled research jobs
+
+# Free replacement for an always-on server: GitHub runs the engine on a schedule.
+# All times are UTC. Requires repository secret DATABASE_URL (see docs/FREE_SETUP.md).
+on:
+  schedule:
+    - cron: "7 11 * * *"        # morning: refresh data + forecast the next 7 days
+    - cron: "23 */6 * * *"      # official injury reports / lineups
+    - cron: "15,45 12-23 * * 0" # Sunday game windows: T-3h / T-1h / T-15m revalidation
+    - cron: "15,45 0-4 * * 1"   # Sunday night
+    - cron: "15,45 22-23 * * 1" # Monday night (pre-game)
+    - cron: "15,45 0-2 * * 2"   # Monday night (UTC Tuesday)
+    - cron: "15,45 22-23 * * 4" # Thursday night (pre-game)
+    - cron: "15,45 0-2 * * 5"   # Thursday night (UTC Friday)
+    - cron: "41 6,10 * * *"     # collect final results and score predictions
+    - cron: "17 13 * * 2"       # weekly performance report
+    - cron: "11 14 2 * *"       # monthly retraining check (shadow challenger)
+  workflow_dispatch:
+    inputs:
+      job:
+        description: Job to run now
+        type: choice
+        options: [refresh_data, morning, stage_check, post_event, hourly_news, weekly_report, monthly_retrain_check, test_integrations]
+        default: refresh_data
+
+concurrency:
+  group: engine-jobs
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      APISPORTS_API_KEY: ${{ secrets.APISPORTS_API_KEY }}
+      SPORTSDATAIO_NFL_API_KEY: ${{ secrets.SPORTSDATAIO_NFL_API_KEY }}
+      SPORTSDATAIO_NBA_API_KEY: ${{ secrets.SPORTSDATAIO_NBA_API_KEY }}
+      ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SI_N_JOBS: "2"
+      ARTIFACT_DIR: ${{ github.workspace }}/engine/data/models
+      CACHE_DIR: ${{ github.workspace }}/engine/data/cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: engine/requirements.lock.txt
+      - name: Install engine
+        run: pip install -r engine/requirements.lock.txt && pip install --no-deps -e engine
+      - uses: actions/cache@v4
+        with:
+          path: engine/data/cache
+          key: http-cache-${{ github.run_id }}
+          restore-keys: http-cache-
+      - name: Choose job
+        id: pick
+        run: |
+          case "${{ github.event.schedule }}" in
+            "7 11 * * *")    J=morning ;;
+            "23 */6 * * *")  J=hourly_news ;;
+            "41 6,10 * * *") J=post_event ;;
+            "17 13 * * 2")   J=weekly_report ;;
+            "11 14 2 * *")   J=monthly_retrain_check ;;
+            "")              J="${{ inputs.job }}" ;;
+            *)               J=stage_check ;;
+          esac
+          echo "job=$J" >> "$GITHUB_OUTPUT"
+      - name: Run ${{ steps.pick.outputs.job }}
+        working-directory: engine
+        run: sportsintel job ${{ steps.pick.outputs.job }} NFL
+      - name: Process queued dashboard requests
+        if: always()
+        working-directory: engine
+        run: sportsintel process-requests

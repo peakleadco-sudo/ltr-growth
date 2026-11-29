@@ -88,6 +88,9 @@ def post_event(sport: str = "NFL") -> dict:
     out = {"sports_data": p.fetch_sports_data(sport)}
     out["results"] = p.collect_final_results(sport)
     p.invalidate_feature_cache()
+    from .research import save_report
+
+    save_report(sport, "performance", p.evaluate_model_performance(sport, persist=False))
     return out
 
 
@@ -95,7 +98,10 @@ def weekly_report(sport: str = "NFL") -> dict:
     from . import pipeline as p
     from .research import reports_dir
 
+    from .research import save_report
+
     perf = p.evaluate_model_performance(sport, persist=True)
+    save_report(sport, "performance", perf)
     stamp = dt.date.today().isoformat()
     (reports_dir() / f"{sport}_weekly_{stamp}.json").write_text(json.dumps(perf, indent=2, default=str))
     return {"live_n": perf["live"]["overall"].get("n"), "proposals": perf["optimization"]["data"]["proposals"]}
@@ -155,3 +161,62 @@ def start_scheduler(blocking: bool = True):  # pragma: no cover - long-running
     sch.add_job(safe, CronTrigger(hour="*/6", minute=3), args=["test_integrations", "ALL"], id="integrations")
     sch.start()
     return sch
+
+
+# ---------------------------------------------------------------------------
+# On-demand request queue (dashboard -> engine_requests -> runner)
+# ---------------------------------------------------------------------------
+def process_requests(limit: int = 20) -> dict:
+    """Process queued `engine_requests` (used by the GitHub Actions on-demand workflow)."""
+    from sqlalchemy import select
+
+    from .agents.core import _jsonable
+    from .db.schema import EngineRequest
+    from .db.session import session_scope
+
+    done = []
+    for _ in range(limit):
+        with session_scope() as s:
+            q = select(EngineRequest).where(EngineRequest.status == "queued").order_by(EngineRequest.created_at).limit(1)
+            if s.get_bind().dialect.name == "postgresql":
+                q = q.with_for_update(skip_locked=True)
+            req = s.execute(q).scalar_one_or_none()
+            if req is None:
+                break
+            req.status, req.started_at = "running", dt.datetime.now(dt.timezone.utc)
+            rid, kind, params = req.id, req.kind, dict(req.params or {})
+        try:
+            result = _run_request(kind, params)
+            status, err = "done", None
+        except Exception as e:  # recorded on the request row
+            log.exception("request %s failed", rid)
+            result, status, err = None, "failed", f"{type(e).__name__}: {e}"
+        with session_scope() as s:
+            r = s.get(EngineRequest, rid)
+            r.status, r.result, r.error = status, _jsonable(result), err
+            r.finished_at = dt.datetime.now(dt.timezone.utc)
+        done.append({"id": rid, "kind": kind, "status": status})
+    return {"processed": done}
+
+
+ALLOWED_REQUEST_JOBS = {"refresh_data", "morning", "post_event", "weekly_report", "test_integrations"}
+
+
+def _run_request(kind: str, params: dict):
+    if kind == "simulate":
+        from .scenarios import simulate_hypothetical
+
+        return simulate_hypothetical(str(params.get("sport", "NFL")).upper(), params["home"], params["away"],
+                                     bool(params.get("neutral", False)), params.get("date"),
+                                     params.get("overrides") or {}, params.get("n_sims"), int(params.get("seed", 2024)))
+    if kind == "forecast":
+        from .pipeline import forecast_game
+
+        gid = str(params["game_id"])
+        return forecast_game(gid.split("-", 1)[0], gid, stage="manual")
+    if kind == "job":
+        name = str(params.get("name"))
+        if name not in ALLOWED_REQUEST_JOBS:
+            raise ValueError(f"job {name} not allowed from the dashboard")
+        return run_job(name, str(params.get("sport", "NFL")).upper())
+    raise ValueError(f"unknown request kind {kind}")

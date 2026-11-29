@@ -200,6 +200,9 @@ def ingest_all(first_season: int = 1999, player_first_season: int = 2018, injury
     out.update(ingest_team_stats(list(range(max(first_season, 1999), last + 1))))
     out.update(ingest_player_stats(list(range(player_first_season, last + 1))))
     out.update(ingest_injuries(list(range(injury_first_season, last + 1))))
+    from .nfl_pbp import ingest_pbp
+
+    out.update(ingest_pbp(list(range(max(first_season, 1999), last + 1))))
     return out
 
 
@@ -210,6 +213,9 @@ def refresh_current(season: int | None = None) -> dict:
     out = ingest_schedule(sched)
     out.update(ingest_team_stats([season]))
     out.update(ingest_injuries([season]))
+    from .nfl_pbp import ingest_pbp
+
+    out.update(ingest_pbp([season]))
     return out
 
 

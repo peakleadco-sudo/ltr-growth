@@ -32,6 +32,7 @@ def save_bundle(fb, sport: str, role: str, champions: dict, evidence: dict) -> d
     path = Path(get_settings().artifact_dir) / f"{sport}_{role}_S{fb.season}_{ts}.joblib"
     joblib.dump(fb, path, compress=3)
     sha = _sha(path)
+    store_artifact(path, sha)
     ids = {}
     with session_scope() as s:
         for target, info in champions.items():
@@ -67,12 +68,36 @@ def active_versions(sport: str, status: str = "champion") -> dict[str, ModelVers
         return out
 
 
+def store_artifact(path: Path, sha: str) -> None:
+    """Copy the artifact bytes into the database (stateless runners fetch it from there)."""
+    from .db.repo import upsert
+    from .db.schema import ModelArtifact
+
+    data = Path(path).read_bytes()
+    with session_scope() as s:
+        upsert(s, ModelArtifact, [{"artifact_path": Path(path).name, "sha256": sha, "size_bytes": len(data),
+                                   "content": data}], ["artifact_path"])
+
+
+def _fetch_artifact(p: Path) -> None:
+    from .db.schema import ModelArtifact
+
+    with session_scope() as s:
+        row = s.get(ModelArtifact, p.name)
+        if row is None:
+            raise FileNotFoundError(f"model artifact missing locally and in database: {p.name}")
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(row.content)
+
+
 def load_bundle(version: ModelVersion):
     key = version.artifact_path
     if key not in _CACHE:
         p = Path(version.artifact_path)
         if not p.exists():
-            raise FileNotFoundError(f"model artifact missing: {p}")
+            p = Path(get_settings().artifact_dir) / Path(version.artifact_path).name
+        if not p.exists():
+            _fetch_artifact(p)
         if _sha(p) != version.artifact_sha256:
             raise RuntimeError(f"artifact checksum mismatch for {version.id} — refusing to load")
         _CACHE[key] = joblib.load(p)
@@ -96,7 +121,9 @@ def rollback(version_id: str) -> dict:
         v = s.get(ModelVersion, version_id)
         if v is None:
             raise KeyError(version_id)
-        if not Path(v.artifact_path).exists():
+        from .db.schema import ModelArtifact
+
+        if not Path(v.artifact_path).exists() and s.get(ModelArtifact, Path(v.artifact_path).name) is None:
             raise FileNotFoundError("artifact for that version no longer exists")
         now = dt.datetime.now(dt.timezone.utc)
         for cur in s.execute(select(ModelVersion).where(ModelVersion.sport_id == v.sport_id, ModelVersion.target == v.target,
@@ -106,3 +133,19 @@ def rollback(version_id: str) -> dict:
         v.promotion_evidence = {**(v.promotion_evidence or {}), "rollback_at": now.isoformat()}
     _CACHE.clear()
     return {"rolled_back_to": version_id}
+
+
+def score_margin_model(champions: dict) -> str:
+    """Margin model used for projected scores and simulation.
+
+    When the published win probability comes from a margin model ("margin:<name>"),
+    the same model drives the score projection, so probability, projected margin and
+    simulated scores always agree and react to the same inputs (injuries, QB changes).
+    Otherwise the margin champion is used.
+    """
+    hw = champions.get("home_win")
+    hw = getattr(hw, "model_type", hw)
+    if isinstance(hw, str) and hw.startswith("margin:"):
+        return hw.split(":", 1)[1]
+    m = champions.get("margin")
+    return getattr(m, "model_type", m)

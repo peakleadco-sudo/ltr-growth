@@ -123,12 +123,13 @@ def simulate_hypothetical(sport: str, home: str, away: str, neutral: bool = Fals
     margins = {k: float(v[0]) for k, v in b.reg_candidates("margin", row).items()}
     totals = {k: float(v[0]) for k, v in b.reg_candidates("total", row).items()}
     ch = {t: v.model_type for t, v in versions.items()}
-    rm = np.asarray(b.resid[ch["margin"]]["margin"], float)
+    mm = registry.score_margin_model(ch)
+    rm = np.asarray(b.resid[mm]["margin"], float)
     rt = np.asarray(b.resid[ch["total"]]["total"], float)
     n = min(len(rm), len(rt))
     s = get_settings()
     nmin = int(np.clip(n_sims or s.monte_carlo_min_sims, 1000, s.monte_carlo_max_sims))
-    sim = run_monte_carlo_simulation(SimInputs(sport, margins[ch["margin"]], totals[ch["total"]], rm[:n], rt[:n],
+    sim = run_monte_carlo_simulation(SimInputs(sport, margins[mm], totals[ch["total"]], rm[:n], rt[:n],
                                                0.0, probs[ch["home_win"]]),
                                      min_sims=nmin, max_sims=max(nmin, s.monte_carlo_max_sims) if n_sims is None else nmin,
                                      target_se=s.monte_carlo_target_se, seed=seed)
@@ -141,7 +142,7 @@ def simulate_hypothetical(sport: str, home: str, away: str, neutral: bool = Fals
     out = {"status": "ok", "hypothetical": True, "sport": sport, "home_team_id": home, "away_team_id": away,
            "neutral": bool(neutral), "as_of": note, "overrides_applied": applied, "assumptions": assumptions,
            "champions": ch, "p_home_win": probs[ch["home_win"]], "prob_by_model": probs,
-           "margin": margins[ch["margin"]], "total": totals[ch["total"]], "margin_by_model": margins,
+           "margin": margins[mm], "score_margin_model": mm, "total": totals[ch["total"]], "margin_by_model": margins,
            "total_by_model": totals, "simulation": sim,
            "team_profiles": stat.data.get("team_profile_pre_game"), "ratings": stat.data.get("ratings"),
            "key_advantages": stat.data.get("key_advantages"), "season_to_date": stat.data.get("season_to_date"),

@@ -146,3 +146,19 @@ def test_champion_selection_requires_significance_and_holdout():
     ch = select_champions(pd.DataFrame(rows))
     assert ch["margin"]["champion"] == "ridge_regression"  # vetoed by holdout
     assert any(t["challenger"] == "xgboost" and not t["holdout_not_worse"] for t in ch["margin"]["test_trail"])
+
+
+def test_qb_rating_uses_only_earlier_games():
+    from sportsintel.features.nfl import qb_ratings
+
+    dates = pd.date_range("2020-09-01", periods=6, freq="7D")
+    long = pd.DataFrame({"game_id": [f"g{i}" for i in range(6)], "team_id": "T", "game_date": dates, "qb": "QB1"})
+    pbp = pd.DataFrame({"game_id": long.game_id, "team_id": "T", "qb_id": "QB1", "qb_plays": 40.0,
+                        "qb_epa_total": [4.0, 4.0, 4.0, 4.0, -40.0, 4.0]})
+    base = qb_ratings(long, pbp)
+    pbp2 = pbp.copy()
+    pbp2.loc[4, "qb_epa_total"] = 40.0  # change game 4's own performance
+    pert = qb_ratings(long, pbp2)
+    pd.testing.assert_series_equal(base.iloc[:5], pert.iloc[:5])  # game 4 and earlier unaffected
+    assert pert.iloc[5] > base.iloc[5]
+    assert np.isnan(base.iloc[0]) or base.iloc[0] == base.iloc[0]

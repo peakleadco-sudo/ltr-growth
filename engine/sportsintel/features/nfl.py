@@ -27,7 +27,13 @@ ELO = dict(k=20.0, hfa=48.0, season_regress=1 / 3)
 KAL = dict(obs_var=13.5 ** 2, drift_var_per_day=0.02, hfa_init=2.5, season_carry=0.65)
 METRICS = ["pts_for", "pts_against", "margin", "off_epa_play", "def_epa_play", "off_ypp", "def_ypp",
            "off_turnovers", "def_takeaways", "off_sack_rate", "def_sack_rate", "off_explosive", "def_explosive",
-           "off_cpoe", "opp_adj_margin"]
+           "off_cpoe", "opp_adj_margin",
+           # play-by-play derived (nflverse_pbp)
+           "off_success", "def_success", "off_early_epa", "def_early_epa", "off_rz_td", "def_rz_td",
+           "off_pressure_allowed", "def_pressure", "off_proe"]
+PBP_COLS = ["success_rate", "early_down_epa", "rz_td_rate", "pressure_rate", "proe"]
+QB_HALFLIFE_GAMES = 8.0
+QB_PRIOR_PLAYS = 150.0
 
 
 def _expand_extra(games: pd.DataFrame) -> pd.DataFrame:
@@ -74,6 +80,50 @@ def _injury_features(long: pd.DataFrame) -> pd.DataFrame:
     return m.rename(columns={"out": "inj_out", "qb_out": "inj_qb_out", "ol_out": "inj_ol_out"})[["inj_out", "inj_qb_out", "inj_ol_out"]]
 
 
+def qb_ratings(long: pd.DataFrame, pbp: pd.DataFrame) -> pd.Series:
+    """Point-in-time quarterback rating (QB EPA per play) for the listed starter of each team-game.
+
+    rating = decayed, play-weighted mean of the QB's previous games, shrunk toward the
+    point-in-time average of QBs in their first three career starts (a data-derived
+    "new/backup quarterback" level) with a prior weight of QB_PRIOR_PLAYS plays.
+    Only games strictly before the current date contribute.
+    """
+    if pbp.empty or "qb_id" not in pbp:
+        return pd.Series(np.nan, index=long.index)
+    q = pbp[["game_id", "team_id", "qb_id", "qb_plays", "qb_epa_total"]].dropna(subset=["qb_id"])
+    q = q[q.qb_plays > 0].merge(long[["game_id", "team_id", "game_date"]], on=["game_id", "team_id"])
+    q = q.sort_values(["game_date", "game_id"]).reset_index(drop=True)
+    q["v"] = q.qb_epa_total / q.qb_plays
+    q["career_n"] = q.groupby("qb_id").cumcount()
+    # point-in-time prior: mean of early-career games on strictly earlier dates
+    early = q[q.career_n < 3]
+    daily = early.groupby("game_date").agg(s=("qb_epa_total", "sum"), n=("qb_plays", "sum")).cumsum().shift(1)
+    prior_by_date = (daily.s / daily.n)
+    decay = 0.5 ** (1 / QB_HALFLIFE_GAMES)
+    state: dict[str, tuple[float, float, pd.Timestamp]] = {}
+    hist = {}
+    for r in q.itertuples(index=False):
+        hist.setdefault(r.qb_id, []).append((r.game_date, r.qb_plays, r.qb_epa_total))
+    # rating available before date d for qb: computed lazily
+    def rating_before(qb_id, d):
+        h = hist.get(qb_id)
+        wsum = esum = 0.0
+        if h:
+            past = [x for x in h if x[0] < d]
+            for age, (_, n, e) in enumerate(reversed(past)):
+                w = decay ** age
+                wsum += w * n
+                esum += w * e
+        pr = prior_by_date.asof(d - pd.Timedelta(days=1)) if len(prior_by_date.dropna()) else np.nan
+        if pd.isna(pr):
+            return esum / wsum if wsum > 0 else np.nan
+        return (esum + QB_PRIOR_PLAYS * pr) / (wsum + QB_PRIOR_PLAYS)
+    _ = state
+    starters = long["qb"] if "qb" in long else pd.Series(np.nan, index=long.index)
+    vals = [rating_before(qb, d) if isinstance(qb, str) else np.nan for qb, d in zip(starters, long["game_date"])]
+    return pd.Series(vals, index=long.index, dtype=float)
+
+
 def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dict]:
     games = load_games("NFL") if games is None else games
     games = _expand_extra(games)
@@ -97,6 +147,21 @@ def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dic
     long["off_sack_rate"], long["def_sack_rate"] = long["sack_rate"], long["opp_sack_rate"]
     long["off_explosive"], long["def_explosive"] = long["explosive"], long["opp_explosive"]
     long["off_cpoe"] = long["cpoe"]
+    pbp = load_team_stats("NFL", "nflverse_pbp")
+    if not pbp.empty:
+        keep = [c for c in PBP_COLS if c in pbp.columns]
+        own = pbp[["game_id", "team_id"] + keep].rename(columns={c: f"pbp_{c}" for c in keep})
+        opp_ = pbp[["game_id", "team_id"] + keep].rename(columns={"team_id": "opp_id", **{c: f"pbpo_{c}" for c in keep}})
+        long = long.merge(own, on=["game_id", "team_id"], how="left").merge(opp_, on=["game_id", "opp_id"], how="left")
+    for c in PBP_COLS:
+        for pre in ("pbp_", "pbpo_"):
+            if pre + c not in long:
+                long[pre + c] = np.nan
+    long["off_success"], long["def_success"] = long["pbp_success_rate"], long["pbpo_success_rate"]
+    long["off_early_epa"], long["def_early_epa"] = long["pbp_early_down_epa"], long["pbpo_early_down_epa"]
+    long["off_rz_td"], long["def_rz_td"] = long["pbp_rz_td_rate"], long["pbpo_rz_td_rate"]
+    long["off_pressure_allowed"], long["def_pressure"] = long["pbp_pressure_rate"], long["pbpo_pressure_rate"]
+    long["off_proe"] = long["pbp_proe"]
     # opponent-adjusted margin: margin + opponent's pre-game Kalman strength
     kal_long = pd.concat([
         pd.DataFrame({"game_id": games["id"], "team_id": games["away_team_id"], "opp_strength": kal["kal_home"]}),
@@ -119,10 +184,11 @@ def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dic
     long["qb_starts"] = long.groupby(["qb"]).cumcount().where(long["qb"].notna())  # prior starts in data
     long["qb_starts_log"] = np.log1p(long["qb_starts"].fillna(0))
     long = pd.concat([long, _injury_features(long)], axis=1)
+    long["qb_rating"] = qb_ratings(long, pbp)
 
     team_cols = [c for c in roll.columns if not c.startswith("n_")] + [
         "rest_days", "travel_km", "tz_shift_h", "sos", "qb_changed", "qb_starts_log", "inj_out", "inj_qb_out",
-        "inj_ol_out", "n_margin"]
+        "inj_ol_out", "n_margin", "qb_rating"]
     gl = to_game_level(long, team_cols, games)
     X = pd.concat([games[["id", "season", "season_type", "week", "game_date", "start_time_utc", "home_team_id",
                           "away_team_id", "home_score", "away_score", "status", "neutral_site", "roof", "surface",
@@ -145,7 +211,7 @@ def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dic
     X["rest_diff"] = (X["home_rest_days"] - X["away_rest_days"]).fillna(0)
     X["travel_diff_km"] = (X["away_travel_km"] - X["home_travel_km"]).fillna(0)
     X["tz_diff_h"] = (X["away_tz_shift_h"].abs() - X["home_tz_shift_h"].abs()).fillna(0)
-    for m in METRICS + ["sos", "qb_changed", "qb_starts_log", "inj_out", "inj_qb_out", "inj_ol_out"]:
+    for m in METRICS + ["sos", "qb_changed", "qb_starts_log", "inj_out", "inj_qb_out", "inj_ol_out", "qb_rating"]:
         hc = f"home_ewm_{m}" if f"home_ewm_{m}" in X else f"home_{m}"
         ac = hc.replace("home_", "away_", 1)
         X[f"d_{hc[5:]}"] = X[hc] - X[ac]
@@ -163,6 +229,9 @@ def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dic
             "d_ewm_def_takeaways", "d_ewm_off_sack_rate", "d_ewm_def_sack_rate", "d_ewm_off_explosive",
             "d_ewm_def_explosive", "d_ewm_margin", "d_ewm_opp_adj_margin", "d_std_margin", "d_last5_margin",
             "d_last10_margin", "d_last20_margin", "d_sos", "d_qb_changed", "d_qb_starts_log"]
+    qb = ["d_qb_rating"]
+    pbp_side = ["d_ewm_off_success", "d_ewm_def_success", "d_ewm_off_early_epa", "d_ewm_def_early_epa",
+                "d_ewm_off_rz_td", "d_ewm_def_rz_td", "d_ewm_off_pressure_allowed", "d_ewm_def_pressure"]
     rating = ["elo_diff", "kal_pred_margin"]
     context = ["neutral", "playoff", "div_game", "limited_attendance", "rest_diff", "travel_diff_km", "tz_diff_h"]
     injury = ["d_inj_out", "d_inj_qb_out", "d_inj_ol_out"]
@@ -170,17 +239,19 @@ def build_features(games: pd.DataFrame | None = None) -> tuple[pd.DataFrame, dic
                    "home_ewm_off_epa_play", "away_ewm_off_epa_play", "home_ewm_def_epa_play", "away_ewm_def_epa_play",
                    "home_ewm_off_ypp", "away_ewm_off_ypp", "home_ewm_def_ypp", "away_ewm_def_ypp",
                    "dome", "grass", "wind_kph_outdoor", "cold_outdoor", "playoff", "div_game", "limited_attendance",
-                   "home_inj_out", "away_inj_out"]
+                   "home_inj_out", "away_inj_out", "home_qb_rating", "away_qb_rating",
+                   "home_ewm_off_success", "away_ewm_off_success", "home_ewm_off_proe", "away_ewm_off_proe"]
     meta = {
         "sport": "NFL",
         "feature_sets": {
-            "home_win": rating + side + context + injury,
-            "margin": rating + side + context + injury,
+            "home_win": rating + side + context + injury + qb + pbp_side,
+            "margin": rating + side + context + injury + qb + pbp_side,
             "total": total_feats,
         },
         "groups": {"rest_travel": ["rest_diff", "travel_diff_km", "tz_diff_h"], "injuries": injury,
                    "weather": ["wind_kph_outdoor", "cold_outdoor"], "recent_form": ["d_last5_margin", "d_last10_margin"],
-                   "qb": ["d_qb_changed", "d_qb_starts_log"]},
+                   "qb": ["d_qb_changed", "d_qb_starts_log", "d_qb_rating"],
+                   "pbp_efficiency": pbp_side},
         "ratings": {"elo": ELO, "kalman": KAL},
         "notes": ["Kickoff weather uses recorded game-time conditions in backtests; live forecasts come from Open-Meteo.",
                   "Injury features exist from 2015 (official reports ingested); earlier seasons are NaN."],

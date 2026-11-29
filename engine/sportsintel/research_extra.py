@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from .evaluation import paired_test
-from .research import PROTOCOL, build_features, reports_dir
+from .research import PROTOCOL, build_features, reports_dir, save_report
 
 
 def _ridge_fit_predict(train, val, test, feats, target):
@@ -61,14 +61,14 @@ def factor_validation(sport: str, n_seasons: int = 6, X=None, meta=None) -> dict
                            "no significant out-of-sample effect"}
     res = {"sport": sport, "seasons": seasons, "method": "walk-forward ridge ablation, one-sided paired test",
            "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(), "results": out}
-    (reports_dir() / f"{sport}_factors.json").write_text(json.dumps(res, indent=2, default=str))
+    save_report(sport, "factors", res)
     return res
 
 
 def weather_significance(sport: str) -> dict:
     if sport != "NFL":
         res = {"sport": sport, "applicable": False, "reason": "indoor sport — weather is not a modelled factor"}
-        (reports_dir() / f"{sport}_weather.json").write_text(json.dumps(res, indent=2))
+        save_report(sport, "weather", res)
         return res
     import statsmodels.api as sm
 
@@ -94,7 +94,7 @@ def weather_significance(sport: str) -> dict:
                          "The second regression tests whether that effect remains after pre-game expectations "
                          "(archived closing totals), i.e. whether it is already reflected before kickoff.")
     out["note"] = "Uses recorded kickoff conditions; archived market totals are used only as a historical research baseline."
-    (reports_dir() / f"{sport}_weather.json").write_text(json.dumps(out, indent=2, default=str))
+    save_report(sport, "weather", out)
     return out
 
 
@@ -103,7 +103,7 @@ def player_validation(sport: str) -> dict:
 
     res = validate_projections(sport, 2019 if sport == "NFL" else 2016)
     res["generated_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
-    (reports_dir() / f"{sport}_players.json").write_text(json.dumps(res, indent=2, default=str))
+    save_report(sport, "players", res)
     return res
 
 

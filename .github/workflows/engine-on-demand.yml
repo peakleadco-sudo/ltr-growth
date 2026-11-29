@@ -1,0 +1,42 @@
+name: Engine - on-demand requests
+
+# Triggered by the Supabase Edge Function "engine-dispatch" when you press
+# "Run simulation" / "Run forecast" in the dashboard. Processes every queued request.
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: Request that triggered this run (informational)
+        required: false
+
+concurrency:
+  group: engine-on-demand
+  cancel-in-progress: false
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      APISPORTS_API_KEY: ${{ secrets.APISPORTS_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SI_N_JOBS: "2"
+      ARTIFACT_DIR: ${{ github.workspace }}/engine/data/models
+      CACHE_DIR: ${{ github.workspace }}/engine/data/cache
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: engine/requirements.lock.txt
+      - run: pip install -r engine/requirements.lock.txt && pip install --no-deps -e engine
+      - uses: actions/cache@v4
+        with:
+          path: engine/data/cache
+          key: http-cache-${{ github.run_id }}
+          restore-keys: http-cache-
+      - name: Process requests
+        working-directory: engine
+        run: sportsintel process-requests
