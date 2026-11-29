@@ -1,6 +1,6 @@
-FROM python:3.13-slim
+# full image (not -slim): includes libgomp needed by LightGBM/XGBoost, so no apt step is required
+FROM python:3.13
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
-RUN apt-get update && apt-get install -y --no-install-recommends build-essential libgomp1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements.lock.txt pyproject.toml ./
 RUN pip install -r requirements.lock.txt
