@@ -48,3 +48,6 @@ engine/.env
 engine/data/
 !.env.web.example
 !engine/.env.example
+
+# local redis snapshots
+dump.rdb
