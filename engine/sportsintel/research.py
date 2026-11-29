@@ -128,3 +128,15 @@ def run_full_backtest(sport: str, n_trials: int = 15, last_test: int | None = No
 def load_report(sport: str) -> dict | None:
     p = reports_dir() / f"{sport}_backtest.json"
     return json.loads(p.read_text()) if p.exists() else None
+
+
+def reselect(sport: str) -> dict:
+    """Re-run champion selection on the stored out-of-sample predictions (no retraining)."""
+    rep = load_report(sport)
+    pg = pd.read_parquet(rep["per_game_path"])
+    rep["champions"] = select_champions(pg)
+    rep["activation"] = dict(zip(("active", "reason"), activation_decision(rep["champions"], rep["pooled"])))
+    rep["market_benchmark"] = market_benchmark(sport, pg, rep["champions"]["home_win"]["champion"])
+    rep["reselected_at"] = dt.datetime.now(dt.timezone.utc).isoformat()
+    (reports_dir() / f"{sport}_backtest.json").write_text(json.dumps(rep, indent=2, default=str))
+    return {t: v["champion"] for t, v in rep["champions"].items()}

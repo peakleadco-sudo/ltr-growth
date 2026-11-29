@@ -91,3 +91,52 @@ Every deployment writes a `joblib` artifact with its SHA-256 (verified on load) 
 ## 10. Prediction tracking
 
 Live predictions can be stored only *before* the event starts, and every stage (morning, T-3h, T-1h, T-15m, manual) is kept. Database triggers make the `predictions` and `prediction_results` tables **append-only**: deletes and edits of a stored forecast are rejected. Metrics use one prediction per game (the last one before the start), and are always reported separately for live forecasts and backtests: accuracy, Brier, log loss, ECE, margin and total MAE/RMSE, by sport, by confidence category and over time.
+
+## 11. Results (walk-forward backtests, generated 29 Nov 2026)
+
+These are **retrospective backtests**: each season was predicted by models trained only on earlier seasons, using point-in-time features. They are not live results. Live results accumulate on the Performance page from the first stored forecasts (29 Nov 2026) onward.
+
+### Win probability
+
+| | NFL (2012 → 2026, 3,983 games) | NBA (2013-14 → 2023-24, 14,129 games) |
+|---|---|---|
+| Champion | probability from ridge-regression margin | logistic regression |
+| Log loss (lower = better) | **0.626** (Elo 0.631, home-team baseline 0.699) | **0.614** (Elo 0.624, baseline 0.683) |
+| Brier score | 0.218 (baseline 0.248) | 0.213 (baseline 0.245) |
+| Correct winner | **65.7%** (baseline 55.7%) | **66.0%** (baseline 57.1%) |
+| Calibration error (ECE, pooled) | **0.021** | **0.012** |
+| Holdout confirmation | 2025–26: 0.625 vs Elo 0.637 | 2022–23: 0.621 vs Elo 0.636 |
+
+Several gradient-boosting models and ensembles were trained and tested. None beat the regularised linear models by a statistically significant margin, so by design they are **not** the champions. More complex is not automatically better.
+
+### Scores
+
+| | NFL | NBA |
+|---|---|---|
+| Margin champion / RMSE | Kalman state-space, 13.2 pts (mean baseline 14.3) | ridge, 13.0 pts (baseline 14.2) |
+| Total champion / RMSE | ridge, 13.5 pts (baseline 14.1) | ridge, 18.7 pts (baseline 25.1) |
+
+### Historical market benchmark (NFL, research only)
+
+On 3,982 games the archived closing market had log loss **0.610** vs the model's **0.626**. The market was the better forecaster, and the gap is statistically significant (p < 0.001). The model's value lies in transparent, calibrated, verified probabilities, not in a demonstrated edge over the market.
+
+### Which factors matter (walk-forward ablation, last 6 seasons)
+
+| Factor group | NFL | NBA |
+|---|---|---|
+| Injuries / player availability | **significant** (p = 0.012) | **significant** (p < 0.0001) |
+| Rest & travel | not significant | **significant** (p = 0.0001) |
+| Altitude | n/a | **significant** (p = 0.02) |
+| Recent form (last 5/10) | not significant | not significant |
+| QB change / experience | not significant | n/a |
+| Weather (totals model) | not significant out-of-sample | indoor: not applicable |
+
+**Weather study (NFL, 3,795 outdoor games):** wind lowers scoring by 0.18 points per km/h (p = 5×10⁻¹¹), and 0.13 points per km/h remain after pre-game expectations. Freezing temperatures are not significant.
+
+### Player projections
+
+Opponent-adjusted, shrunk projections are about as accurate as a season-average baseline (within ±2% MAE for every stat). They are shown as context, with empirical 80% ranges (79–91% coverage), and are not claimed as an edge.
+
+### Known limitation: projected margin vs injuries (NFL)
+
+The NFL margin champion is the Kalman rating model, chosen because ridge, which uses injury inputs, wasn't *significantly* better overall. Injury scenarios therefore move the win probability, which comes from ridge, but not the projected margin and score. The verification agent flags any large disagreement between the classifier and the simulation.

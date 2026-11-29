@@ -106,8 +106,9 @@ function Result({ res, base }: { res: any; base: any }) {
           <p className="mt-3 text-sm">Scenario effect vs. real inputs: P({H}) {pct(base.p_home_win)} → {pct(res.p_home_win)} ({signed(100 * (res.p_home_win - base.p_home_win))} pts); margin {signed(base.margin)} → {signed(res.margin)}.</p>
         )}
         {Object.keys(res.overrides_applied ?? {}).length > 0 && (
-          <p className="muted mt-1 text-xs">Overrides: {Object.entries(res.overrides_applied).map(([k, v]) => `${k}=${v}`).join(", ")}</p>
+          <p className="muted mt-1 text-xs">Overrides: {Object.entries(res.overrides_applied).map(([k, v]) => `${k}=${v}`).join(", ")}.</p>
         )}
+        {(res.assumptions ?? []).length > 0 && <p className="muted mt-1 text-xs">Assumptions: {res.assumptions.join("; ")}.</p>}
         <div className="mt-3"><DistributionBars data={sim.margin_distribution.map((d: any) => ({ x: d.margin, p: d.p }))} xLabel={`${H} margin`} /></div>
         <p className="muted text-xs">{sim.n_simulations.toLocaleString()} simulations · MC s.e. {num(sim.mc_standard_error.p_home_win, 4)}. {res.note}</p>
       </div>

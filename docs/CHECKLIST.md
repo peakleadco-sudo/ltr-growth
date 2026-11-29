@@ -31,6 +31,8 @@ Legend: ✅ built **and** tested here · 🟡 built and unit-tested, but needs y
 - ✅ Walk-forward backtests, NFL 2012–2026 and NBA 2013–2023; complexity-ordered significance-based champion selection; holdout confirmation
 - ✅ Calibration: none/Platt/isotonic chosen by CV; reliability diagrams, Brier, log loss, ECE
 - ✅ Factor validation (ablation), weather significance study, player-projection validation
+- ✅ Champion rule: simplest model unless a more complex one is significantly better **and** not worse on the holdout seasons (regression-tested)
+- ✅ Results: NFL 65.7% / log loss 0.626 / ECE 0.021; NBA 66.0% / 0.614 / 0.012 (see METHODOLOGY §11). The archived NFL closing market was more accurate (0.610).
 
 ## Phase 10: Simulation
 - ✅ Monte Carlo with empirical joint residuals, adaptive count (≥10,000; standard-error target), lineup-uncertainty mixtures, tie/OT handling (tested)
@@ -45,10 +47,14 @@ Legend: ✅ built **and** tested here · 🟡 built and unit-tested, but needs y
 
 ## Phase 13: Prediction tracking
 - ✅ Live predictions stored only before the event; every stage kept; results collection and scoring; live vs. backtest always separated
+- ✅ First real pre-event NFL forecasts stored 29 Nov 2026 (week 12 + KC @ LA). NE @ LAC was correctly **withheld**: projected QB listed Out on the official report
+- ✅ Shadow challenger trained (monthly job) and recorded inside every new forecast; promotion needs ≥100 unseen games and p < 0.05
+- ✅ Backtest histories published as `kind=backtest` rows (NFL 3,997, NBA 14,129)
 
 ## Phase 14: System validation
 - ✅ Unit, infrastructure, PostgreSQL and full-data integration test suites
-- ✅ Dashboard production build; browser walk-through (login, every page)
+- ✅ Dashboard production build; browser walk-through (login, every page, simulation scenario)
+- ✅ Both Docker images built and smoke-tested (tests inside the engine image; auth redirect on the web image)
 
 ## Phase 15: Expansion
 - ⛔ NBA **live** forecasting: models validated, but current-season data needs SportsDataIO (see OPERATIONS)

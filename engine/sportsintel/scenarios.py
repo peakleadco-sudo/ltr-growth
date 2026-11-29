@@ -101,6 +101,21 @@ def simulate_hypothetical(sport: str, home: str, away: str, neutral: bool = Fals
         v = float(np.clip(float(v), lo, hi))
         row[k] = v
         applied[k] = v
+    assumptions = []
+    for k in list(applied):
+        for a, b_ in (("home_", "away_"), ("away_", "home_")):
+            if k.startswith(a):
+                other = b_ + k[len(a):]
+                if other in row and row[other].isna().all() and other not in applied:
+                    row[other] = 0.0
+                    assumptions.append(f"{other} unknown for a hypothetical game; set to 0 so the scenario difference is defined")
+        if k.startswith(("home_inj", "away_inj")):
+            for side in ("home_", "away_"):
+                for c in ("inj_out", "inj_qb_out", "inj_ol_out"):
+                    if row[side + c].isna().all() and side + c not in applied:
+                        row[side + c] = 0.0
+                        assumptions.append(f"{side + c} unknown (no injury report for a hypothetical game); set to 0")
+    assumptions = sorted(set(assumptions))
     if "neutral" in applied:
         row["neutral_site"] = bool(applied["neutral"])
     row = _recompute_derived(sport, row)
@@ -124,7 +139,7 @@ def simulate_hypothetical(sport: str, home: str, away: str, neutral: bool = Fals
                           row, row, {}, b, versions, None, "hypothetical", dt.datetime.now(dt.timezone.utc))
     stat = statistical_analysis_agent(ctx)
     out = {"status": "ok", "hypothetical": True, "sport": sport, "home_team_id": home, "away_team_id": away,
-           "neutral": bool(neutral), "as_of": note, "overrides_applied": applied,
+           "neutral": bool(neutral), "as_of": note, "overrides_applied": applied, "assumptions": assumptions,
            "champions": ch, "p_home_win": probs[ch["home_win"]], "prob_by_model": probs,
            "margin": margins[ch["margin"]], "total": totals[ch["total"]], "margin_by_model": margins,
            "total_by_model": totals, "simulation": sim,

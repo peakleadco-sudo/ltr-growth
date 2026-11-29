@@ -125,3 +125,24 @@ def test_llm_numeric_grounding_guard():
     src = '{"p": 0.612, "score": "24-20"}'
     assert numbers_grounded("Home wins with 0.612 probability, 24-20.", src)
     assert not numbers_grounded("Home wins 31-10.", src)
+
+
+def test_champion_selection_requires_significance_and_holdout():
+    from sportsintel.backtest import select_champions
+
+    rng = np.random.default_rng(9)
+    rows = []
+    for season in range(2010, 2020):
+        for g in range(300):
+            gid = f"{season}-{g}"
+            base = rng.uniform(0.5, 0.8)
+            # xgboost clearly better than ridge on selection seasons, but much worse on the 2 holdout seasons
+            xgb = base - 0.05 if season < 2018 else base + 0.10
+            for target in ("home_win", "margin", "total"):
+                for model, loss in (("mean_baseline" if target != "home_win" else "home_rate_baseline", base + 0.2),
+                                    ("ridge_regression", base), ("xgboost", xgb)):
+                    rows.append({"game_id": gid, "season": season, "target": target, "model": model,
+                                 "pred": 0.5, "actual": 1.0, "loss": loss})
+    ch = select_champions(pd.DataFrame(rows))
+    assert ch["margin"]["champion"] == "ridge_regression"  # vetoed by holdout
+    assert any(t["challenger"] == "xgboost" and not t["holdout_not_worse"] for t in ch["margin"]["test_trail"])

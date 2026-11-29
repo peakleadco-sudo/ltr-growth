@@ -179,9 +179,9 @@ def backtest_model(X: pd.DataFrame, meta: dict, test_seasons: list[int], first_t
 
 def select_champions(per_game: pd.DataFrame, holdout_seasons: int = 2, alpha: float = 0.05) -> dict:
     """Champion per target: start from the simplest model; a more complex model
-    replaces it only if it has lower loss on the selection window AND the
-    improvement is statistically significant (one-sided paired test, p < alpha).
-    The final `holdout_seasons` are reserved to confirm the choice."""
+    replaces it only if (1) it has lower loss on the selection seasons, (2) the
+    improvement is statistically significant (one-sided paired test, p < alpha),
+    and (3) it is not worse on the final `holdout_seasons` (holdout veto)."""
     from .models.zoo import candidates as cand
 
     complexity = {}
@@ -200,16 +200,18 @@ def select_champions(per_game: pd.DataFrame, holdout_seasons: int = 2, alpha: fl
         piv = piv.dropna()
         cx = lambda n: 5 if n == "ensemble" else complexity.get(n.split(":")[-1], 3) + (0.5 if ":" in n else 0)  # noqa: E731
         order = sorted(piv.columns, key=lambda n: (cx(n), piv[n].mean()))
+        hold = d[d.season.isin(hold_seasons)].pivot_table(index="game_id", columns="model", values="loss").dropna()
         champ = order[0]
         trail = []
         for cand_name in order[1:]:
             if piv[cand_name].mean() >= piv[champ].mean():
                 continue
             t = paired_test(piv[champ].values, piv[cand_name].values)
-            trail.append({"challenger": cand_name, "vs": champ, **t})
-            if t["p_value"] < alpha:
+            # the holdout seasons can veto a promotion: the challenger must not be worse there
+            hold_ok = hold.empty or cand_name not in hold or hold[cand_name].mean() <= hold[champ].mean()
+            trail.append({"challenger": cand_name, "vs": champ, **t, "holdout_not_worse": bool(hold_ok)})
+            if t["p_value"] < alpha and hold_ok:
                 champ = cand_name
-        hold = d[d.season.isin(hold_seasons)].pivot_table(index="game_id", columns="model", values="loss").dropna()
         means = sel.groupby("model")["loss"].mean().sort_values()
         out[target] = {
             "champion": champ, "selection_seasons": [int(x) for x in sel_seasons],
