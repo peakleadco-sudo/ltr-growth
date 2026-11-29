@@ -11,6 +11,7 @@ backtest_model, train_challenger_model.
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import hashlib
 import json
 import logging
@@ -448,16 +449,30 @@ def forecast_game(sport: str, game_id: str, stage: str = "manual", save: bool = 
     return decide_and_publish(ctx, save=save, explain=explain)
 
 
+@functools.lru_cache(maxsize=8)
+def _pooled_champion_stats(path: str | None, champion: str) -> dict | None:
+    """Brier skill and ECE of the champion over ALL out-of-sample backtest games (thousands of games;
+    a single season is too small for a stable calibration-error estimate)."""
+    if not path:
+        return None
+    try:
+        pg = pd.read_parquet(path)
+    except Exception:
+        return None
+    d = pg[(pg.target == "home_win") & (pg.model == champion) & (pg.actual != 0.5)]
+    if len(d) < 200:
+        return None
+    m = prob_metrics(d.pred.values, d.actual.values)
+    return {"brier_skill": m["brier_skill_vs_climatology"], "ece": m["ece"], "n": m["n"]}
+
+
 def _confidence(ctx: ForecastContext) -> dict:
     rep = ctx.report or {}
     ch = ctx.versions["home_win"].model_type
     skill = ece = None
-    rows = [r for r in rep.get("by_season", []) if r.get("target") == "home_win" and r.get("model") == ch]
-    if rows:
-        hold = set(rep["champions"]["home_win"]["holdout_seasons"])
-        hr = [r for r in rows if r["season"] in hold] or rows
-        skill = float(np.mean([r["brier_skill_vs_climatology"] for r in hr]))
-        ece = float(np.mean([r["ece"] for r in hr]))
+    pooled = _pooled_champion_stats(rep.get("per_game_path"), ch) if rep else None
+    if pooled:
+        skill, ece = pooled["brier_skill"], pooled["ece"]
     fresh = dict(ctx.findings["data_collection"].data.get("freshness_hours", {}))
     inj = ctx.findings["injury_news"].data
     if "report_age_hours" in inj:
@@ -480,12 +495,13 @@ def _confidence(ctx: ForecastContext) -> dict:
 
 def template_explanation(fc: dict) -> str:
     w = fc["projected_winner"]
+    code = lambda t: str(t).split("-", 1)[-1]  # noqa: E731
     p = fc["probabilities"]
     s = fc["projected_score"]
     adv = fc.get("key_statistical_advantages", [])[:2]
-    advs = "; ".join(f"{a['feature']} ({a['contribution_pts']:+.1f} pts toward {a['favors']})" for a in adv)
-    return (f"The champion model gives {w['team_id']} a {100*w['probability']:.1f}% win probability. "
-            f"Simulated median score {fc['home_team_id']} {s['median']['home']:.0f} – {fc['away_team_id']} {s['median']['away']:.0f} "
+    advs = "; ".join(f"{a['feature']} ({a['contribution_pts']:+.1f} pts toward {code(a['favors'])})" for a in adv)
+    return (f"The champion model gives {code(w['team_id'])} a {100*w['probability']:.1f}% win probability. "
+            f"Simulated median score {code(fc['home_team_id'])} {s['median']['home']:.0f} – {code(fc['away_team_id'])} {s['median']['away']:.0f} "
             f"(80% margin interval {s['margin_interval_80'][0]:+.0f} to {s['margin_interval_80'][1]:+.0f}). "
             f"Largest validated factors: {advs or 'n/a'}. Research confidence: {fc['research_confidence']['label']}. "
             "This is a probability estimate, not a guaranteed outcome.")

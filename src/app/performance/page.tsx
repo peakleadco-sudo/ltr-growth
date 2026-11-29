@@ -120,7 +120,7 @@ function Backtest({ bt }: { bt: any }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card">
           <h3 className="h2">Log loss by test season (lower is better)</h3>
-          <LineChart series={series} yLabel="log loss" format={(v) => v.toFixed(3)} />
+          <LineChart series={series} yLabel="log loss" decimals={3} />
           <p className="muted text-xs">Each season is predicted by models trained only on earlier seasons.</p>
         </div>
         <div className="card">

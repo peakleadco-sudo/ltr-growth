@@ -75,9 +75,10 @@ export function ReliabilityChart({ bins, title }: { bins: ReliabilityBin[]; titl
 
 export type Series = { name: string; points: { x: number; y: number }[] };
 
-export function LineChart({ series, yLabel, format = (v: number) => v.toFixed(3) }: {
-  series: Series[]; yLabel: string; format?: (v: number) => string;
+export function LineChart({ series, yLabel, decimals = 3 }: {
+  series: Series[]; yLabel: string; decimals?: number;
 }) {
+  const format = (v: number) => v.toFixed(decimals);
   const [hx, setHx] = useState<number | null>(null);
   const [tip, setTip] = useState<Tip>(null);
   const colors = ["var(--chart-1)", "var(--chart-2)"];
