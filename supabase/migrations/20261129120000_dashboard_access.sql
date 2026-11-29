@@ -26,6 +26,7 @@ end $$;
 -- model_artifacts and entity_xref stay private (no policy = no access).
 
 -- ---------------------------------------------------------------- request queue
+alter table engine_requests drop constraint if exists engine_requests_kind_chk;
 alter table engine_requests
   add constraint engine_requests_kind_chk check (kind in ('simulate','forecast','job'));
 
