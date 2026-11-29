@@ -26,7 +26,7 @@ For a game *G*, every feature is computed **only from games completed before G**
 - **Rolling statistics:** exponentially weighted means (shifted by one game) plus season-to-date means **shrunk toward the prior estimate** with weight k/(n+k). Small samples move little, and one unusual game doesn't swing the estimate. The league-average fallback uses only earlier dates.
 - **Opponent adjustment / strength of schedule:** margin plus the opponent's pre-game strength; EWMA of opponents faced.
 - **Schedule:** rest days, back-to-backs, games in the last 4/7 days, travel distance from the previous venue, time-zone shift relative to the home time zone, altitude.
-- **NFL specifics:** offensive/defensive EPA per play, yards per play, turnovers/takeaways, sack rates (pass protection/rush), explosive-play rate, CPOE, QB change and QB experience, official injury-report counts (Out/Doubtful overall, QB, offensive line), roof, surface, kickoff wind and temperature.
+- **NFL specifics:** offensive/defensive EPA per play, yards per play, turnovers/takeaways, sack rates (pass protection/rush), explosive-play rate, CPOE, QB change and QB experience; **play-by-play** success rate, early-down EPA, red-zone touchdown rate, pressure rate (where QB hits were charted) and pass rate over expected; a **quarterback rating** for the listed starter (decayed, play-weighted QB EPA per play from his earlier games only, shrunk toward the point-in-time level of quarterbacks in their first three starts, so a backup starting lowers the rating automatically); official injury-report counts (Out/Doubtful overall, QB, offensive line), roof, surface, kickoff wind and temperature.
 - **NBA specifics:** possessions, pace, offensive/defensive/net rating, the four factors (eFG%, TOV%, ORB%, FTr) for and against, 3-point rate, TS%. **Player availability:** the share of the team's recent rotation minutes and production (game score) that did not play. Inactive lists are public before tip-off, so live use requires confirmed lineups from SportsDataIO.
 - **Rule and environment changes:** a limited-attendance flag (2020 NFL, 2020-21 NBA) and the NBA 2020 bubble games marked neutral.
 
@@ -92,7 +92,7 @@ Every deployment writes a `joblib` artifact with its SHA-256 (verified on load) 
 
 Live predictions can be stored only *before* the event starts, and every stage (morning, T-3h, T-1h, T-15m, manual) is kept. Database triggers make the `predictions` and `prediction_results` tables **append-only**: deletes and edits of a stored forecast are rejected. Metrics use one prediction per game (the last one before the start), and are always reported separately for live forecasts and backtests: accuracy, Brier, log loss, ECE, margin and total MAE/RMSE, by sport, by confidence category and over time.
 
-## 11. Results (walk-forward backtests, generated 29 Nov 2026)
+## 11. Results (walk-forward backtests, generated 29 Nov 2026; NFL updated after the QB/play-by-play upgrade)
 
 These are **retrospective backtests**: each season was predicted by models trained only on earlier seasons, using point-in-time features. They are not live results. Live results accumulate on the Performance page from the first stored forecasts (29 Nov 2026) onward.
 
@@ -100,12 +100,14 @@ These are **retrospective backtests**: each season was predicted by models train
 
 | | NFL (2012 → 2026, 3,983 games) | NBA (2013-14 → 2023-24, 14,129 games) |
 |---|---|---|
-| Champion | probability from ridge-regression margin | logistic regression |
-| Log loss (lower = better) | **0.626** (Elo 0.631, home-team baseline 0.699) | **0.614** (Elo 0.624, baseline 0.683) |
-| Brier score | 0.218 (baseline 0.248) | 0.213 (baseline 0.245) |
-| Correct winner | **65.7%** (baseline 55.7%) | **66.0%** (baseline 57.1%) |
-| Calibration error (ECE, pooled) | **0.021** | **0.012** |
-| Holdout confirmation | 2025–26: 0.625 vs Elo 0.637 | 2022–23: 0.621 vs Elo 0.636 |
+| Champion | logistic regression | logistic regression |
+| Log loss (lower = better) | **0.623** (Elo 0.631, home-team baseline 0.699) | **0.614** (Elo 0.624, baseline 0.683) |
+| Brier score | 0.217 (baseline 0.248) | 0.213 (baseline 0.245) |
+| Correct winner | **65.4%** (baseline 55.7%) | **66.0%** (baseline 57.1%) |
+| Calibration error (ECE, pooled) | see Performance page | **0.012** |
+| Holdout confirmation | 2025–26: **0.616** vs Elo 0.637 | 2022–23: 0.621 vs Elo 0.636 |
+
+**Effect of the NFL upgrade (QB ratings, play-by-play stats, consistent score model)**, compared on the same 3,983 unseen games: win-probability log loss 0.6261 → 0.6234 (paired test p = 0.064, borderline), holdout 0.6253 → 0.6157, **margin RMSE 13.24 → 13.11 (p = 0.001, significant)**, total RMSE 13.53 → 13.48. Gap to the archived market narrowed from 0.0167 to 0.0140.
 
 Several gradient-boosting models and ensembles were trained and tested. None beat the regularised linear models by a statistically significant margin, so by design they are **not** the champions. More complex is not automatically better.
 
@@ -113,22 +115,23 @@ Several gradient-boosting models and ensembles were trained and tested. None bea
 
 | | NFL | NBA |
 |---|---|---|
-| Margin champion / RMSE | Kalman state-space, 13.2 pts (mean baseline 14.3) | ridge, 13.0 pts (baseline 14.2) |
+| Margin champion / RMSE | ridge, 13.1 pts (mean baseline 14.3) | ridge, 13.0 pts (baseline 14.2) |
 | Total champion / RMSE | ridge, 13.5 pts (baseline 14.1) | ridge, 18.7 pts (baseline 25.1) |
 
 ### Historical market benchmark (NFL, research only)
 
-On 3,982 games the archived closing market had log loss **0.610** vs the model's **0.626**. The market was the better forecaster, and the gap is statistically significant (p < 0.001). The model's value lies in transparent, calibrated, verified probabilities, not in a demonstrated edge over the market.
+On 3,982 games the archived closing market had log loss **0.610** vs the model's **0.623** (0.626 before the upgrade). The market was the better forecaster, and the gap is statistically significant (p < 0.001). The model's value lies in transparent, calibrated, verified probabilities, not in a demonstrated edge over the market.
 
 ### Which factors matter (walk-forward ablation, last 6 seasons)
 
 | Factor group | NFL | NBA |
 |---|---|---|
-| Injuries / player availability | **significant** (p = 0.012) | **significant** (p < 0.0001) |
+| Injuries / player availability | **significant** (p = 0.025) | **significant** (p < 0.0001) |
+| Quarterback rating & changes | borderline (p = 0.052) | n/a |
+| Play-by-play efficiency (success rate, red zone, pressure) | not significant alone (p = 0.090); jointly with QB ratings the margin gain is significant | n/a |
 | Rest & travel | not significant | **significant** (p = 0.0001) |
 | Altitude | n/a | **significant** (p = 0.02) |
 | Recent form (last 5/10) | not significant | not significant |
-| QB change / experience | not significant | n/a |
 | Weather (totals model) | not significant out-of-sample | indoor: not applicable |
 
 **Weather study (NFL, 3,795 outdoor games):** wind lowers scoring by 0.18 points per km/h (p = 5×10⁻¹¹), and 0.13 points per km/h remain after pre-game expectations. Freezing temperatures are not significant.
@@ -137,6 +140,6 @@ On 3,982 games the archived closing market had log loss **0.610** vs the model's
 
 Opponent-adjusted, shrunk projections are about as accurate as a season-average baseline (within ±2% MAE for every stat). They are shown as context, with empirical 80% ranges (79–91% coverage), and are not claimed as an edge.
 
-### Known limitation: projected margin vs injuries (NFL)
+### Consistency of scores and probabilities
 
-The NFL margin champion is the Kalman rating model, chosen because ridge, which uses injury inputs, wasn't *significantly* better overall. Injury scenarios therefore move the win probability, which comes from ridge, but not the projected margin and score. The verification agent flags any large disagreement between the classifier and the simulation.
+Projected scores and simulations always use the margin model behind the published win probability (or the margin champion when the probability comes from a classifier). After the upgrade, the NFL margin champion is ridge regression, which uses injuries and quarterback ratings, so injury and QB scenarios move both the probability and the projected score.

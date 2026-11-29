@@ -38,6 +38,10 @@ A research platform for **sports analytics, probability forecasting and virtual 
 
 ## Getting started
 
+**Free route ($0):** Supabase + GitHub Actions + a Lovable dashboard → follow [`docs/FREE_SETUP.md`](docs/FREE_SETUP.md), then paste [`docs/LOVABLE_PROMPT.md`](docs/LOVABLE_PROMPT.md) into Lovable.
+
+**Self-hosted route** (your own server, includes the built-in Next.js dashboard):
+
 1. **Accounts and keys:** [`docs/SETUP_API_KEYS.md`](docs/SETUP_API_KEYS.md). Only Supabase is required. Everything else is optional and shows "not configured" until added.
 2. **Deploy:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). One server with `docker compose up -d`, or managed services.
 3. **Run it day to day:** [`docs/OPERATIONS.md`](docs/OPERATIONS.md).

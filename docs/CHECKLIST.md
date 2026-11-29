@@ -59,4 +59,6 @@ Legend: ✅ built **and** tested here · 🟡 built and unit-tested, but needs y
 ## Phase 15: Expansion
 - ⛔ NBA **live** forecasting: models validated, but current-season data needs SportsDataIO (see OPERATIONS)
 - ⛔ WNBA, MLB, NHL, NCAA Football, NCAA Basketball, UFC/MMA, Premier League, Champions League, MLS, international soccer, ATP, WTA: inactive until a verified data source and a passing backtest exist (per spec: "only activate sports with sufficient verified historical data")
-- ⛔ Not yet built: NFL red-zone and play-by-play-derived success rate; NBA on/off and lineup-combination analytics (need play-by-play/lineup feeds); a news/NLP feed beyond SportsDataIO news
+- ✅ NFL play-by-play stats (success rate, early-down EPA, red zone, pressure, PROE) and point-in-time quarterback ratings; margin RMSE improved significantly (p = 0.001)
+- ✅ Free deployment path: Supabase + GitHub Actions + Lovable (`docs/FREE_SETUP.md`, `docs/LOVABLE_PROMPT.md`); models and reports stored in the database; on-demand request queue; dashboard access rules tested
+- ⛔ Not yet built: NBA on/off and lineup-combination analytics (need play-by-play/lineup feeds); a news/NLP feed beyond SportsDataIO news
