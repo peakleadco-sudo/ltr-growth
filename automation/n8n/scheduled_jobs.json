@@ -1,0 +1,398 @@
+{
+  "name": "Sports Intelligence — scheduled jobs",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "7 11 * * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Morning research run",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        200
+      ],
+      "notes": "Collect fixtures/results/stats, then forecast every NFL game in the next 7 days (cron 7 11 * * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/morning?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 1800000
+        }
+      },
+      "name": "Run: Morning research run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "23 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Hourly news & injuries",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        360
+      ],
+      "notes": "Refresh official injury reports and lineup information (cron 23 * * * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/hourly_news?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "name": "Run: Hourly news & injuries",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 * * * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Pre-event revalidation (T-3h / T-1h / T-15m)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        520
+      ],
+      "notes": "Every 15 minutes: games entering the 3h, 1h or 15m window are re-validated and re-forecast (cron */15 * * * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/stage_check?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 840000
+        }
+      },
+      "name": "Run: Pre-event revalidation (T-3h / T-1h / T-15m)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        520
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "41 3,5,7,9 * * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Post-event results",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        680
+      ],
+      "notes": "Collect official final scores and evaluate stored predictions (cron 41 3,5,7,9 * * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/post_event?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 1200000
+        }
+      },
+      "name": "Run: Post-event results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        680
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "17 13 * * 2"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Weekly performance report",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        840
+      ],
+      "notes": "Compute live metrics, calibration and optimisation proposals (cron 17 13 * * 2, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/weekly_report?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 1200000
+        }
+      },
+      "name": "Run: Weekly performance report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        840
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "11 14 2 * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Monthly retraining check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        1000
+      ],
+      "notes": "Train a shadow challenger; promote only on significant out-of-sample improvement (cron 11 14 2 * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/jobs/monthly_retrain_check?sport=NFL&wait=true",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 7200000
+        }
+      },
+      "name": "Run: Monthly retraining check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        1000
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "3 */6 * * *"
+            }
+          ]
+        }
+      },
+      "name": "⏰ Integration health check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        200,
+        1160
+      ],
+      "notes": "Re-test every provider connection (cron 3 */6 * * *, UTC)"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://engine:8000/integrations/test",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "name": "Run: Integration health check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        1160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CREDENTIAL_ID",
+          "name": "Sports Engine API Key"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "⏰ Morning research run": {
+      "main": [
+        [
+          {
+            "node": "Run: Morning research run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Hourly news & injuries": {
+      "main": [
+        [
+          {
+            "node": "Run: Hourly news & injuries",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Pre-event revalidation (T-3h / T-1h / T-15m)": {
+      "main": [
+        [
+          {
+            "node": "Run: Pre-event revalidation (T-3h / T-1h / T-15m)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Post-event results": {
+      "main": [
+        [
+          {
+            "node": "Run: Post-event results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Weekly performance report": {
+      "main": [
+        [
+          {
+            "node": "Run: Weekly performance report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Monthly retraining check": {
+      "main": [
+        [
+          {
+            "node": "Run: Monthly retraining check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ Integration health check": {
+      "main": [
+        [
+          {
+            "node": "Run: Integration health check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC",
+    "errorWorkflow": "REPLACE_WITH_ERROR_WORKFLOW_ID"
+  }
+}

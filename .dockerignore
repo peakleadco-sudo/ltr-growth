@@ -1,0 +1,7 @@
+node_modules
+.next
+.venv
+engine
+.git
+*.env
+.env*

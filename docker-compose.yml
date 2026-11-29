@@ -1,0 +1,52 @@
+# Local / single-server deployment. Production database = Supabase (set DATABASE_URL in engine/.env).
+# For a fully local stack run:  docker compose --profile localdb up -d
+services:
+  engine:
+    build: ./engine
+    env_file: ./engine/.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    volumes:
+      - engine-data:/app/data        # model artifacts, reports, HTTP cache
+    ports: ["8000:8000"]
+    depends_on: [redis]
+    restart: unless-stopped
+
+  web:
+    build: { context: ., dockerfile: Dockerfile.web }
+    env_file: ./.env.web
+    environment:
+      ENGINE_URL: http://engine:8000
+    ports: ["3000:3000"]
+    depends_on: [engine]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:1.80.0
+    environment:
+      GENERIC_TIMEZONE: UTC
+      N8N_SECURE_COOKIE: "false"     # set "true" behind HTTPS
+    ports: ["5678:5678"]
+    volumes:
+      - n8n-data:/home/node/.n8n
+    restart: unless-stopped
+
+  postgres:
+    profiles: ["localdb"]
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: si
+      POSTGRES_PASSWORD: si
+      POSTGRES_DB: sportsintel
+    ports: ["5432:5432"]
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+volumes:
+  engine-data:
+  n8n-data:
+  pg-data:

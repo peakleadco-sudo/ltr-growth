@@ -1,36 +1,59 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Sports Intelligence: quantitative sports research platform
 
-## Getting Started
+A research platform for **sports analytics, probability forecasting and virtual simulation**. It collects and verifies sports data, builds point-in-time features, trains and walk-forward-backtests several statistical and machine-learning models per sport, calibrates their probabilities, runs Monte Carlo simulations, passes every forecast through an independent verification step, and stores every published prediction permanently, so performance can be measured honestly.
 
-First, run the development server:
+> **No wagering.** The platform never places, recommends or tracks bets. Historical market data is used only as a research benchmark. Probabilities are estimates, never guarantees.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+**Current status:** see [`docs/CHECKLIST.md`](docs/CHECKLIST.md). In short: **NFL is fully operational** (live forecasts on real current-season data). **NBA models are validated on 2010–2024 history**, but NBA live forecasting needs a paid SportsDataIO key. Other sports are not built yet and are clearly marked inactive.
+
+## Architecture
+
+```
+                         ┌──────────────────────── n8n (or built-in scheduler) ──────────────┐
+                         │ morning · hourly · T-3h/T-1h/T-15m · post-event · weekly · monthly │
+                         └───────────────┬───────────────────────────────────────────────────┘
+                                         │ X-API-Key
+ Providers                               ▼
+ nflverse (NFL) ─┐            ┌──────────────────────────────┐        ┌──────────────────────┐
+ NBA.com exports ┤  resilient │  Python engine (FastAPI)     │  SQL   │ Supabase / Postgres   │
+ SportsDataIO   ─┤──HTTP──────│  ingest → validate → features│◀──────▶│ 21 tables, RLS,       │
+ API-Sports     ─┤  retries,  │  → models → calibration →    │        │ append-only predictions│
+ The Odds API   ─┤  cache,    │  10 agents → decision engine │        └──────────────────────┘
+ Open-Meteo     ─┤  api_logs  │  → Monte Carlo → verification│  Redis (cache, job locks)
+ Anthropic (opt)─┘            └──────────────┬───────────────┘
+                                             │ server-to-server, X-API-Key
+                              ┌──────────────▼───────────────┐
+                              │ Next.js 16 dashboard (login) │  ← browser never sees keys
+                              └──────────────────────────────┘
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Folder | Contents |
+|---|---|
+| `engine/sportsintel/` | Python engine: `providers/` (API integrations), `ingest/`, `validation.py`, `features/` (NFL, NBA), `models/` (model zoo, ensembles), `backtest.py`, `calibration.py`, `simulation.py`, `agents/` (10 agents), `pipeline.py` (decision engine + all named backend functions), `api/` (FastAPI), `jobs.py` (automation), `cli.py` |
+| `engine/tests/` | Unit, infrastructure, PostgreSQL-integrity and full-data integration tests |
+| `supabase/migrations/` | Generated SQL schema (tables, indexes, append-only triggers, RLS) |
+| `src/` | Dashboard: Daily Overview, Matchup Analyzer, Player Analytics, Prediction History, Performance, Simulation Center, Models, Integrations |
+| `automation/n8n/` | Importable n8n workflows (scheduled jobs + failure alerts) |
+| `docs/` | Setup, deployment, operations, methodology, checklist |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Getting started
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. **Accounts and keys:** [`docs/SETUP_API_KEYS.md`](docs/SETUP_API_KEYS.md). Only Supabase is required. Everything else is optional and shows "not configured" until added.
+2. **Deploy:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). One server with `docker compose up -d`, or managed services.
+3. **Run it day to day:** [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
+4. **How the numbers are produced:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md), including the actual backtest results.
 
-## Learn More
+### Local development
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r engine/requirements.lock.txt && pip install -e "engine[dev]"
+cp engine/.env.example engine/.env          # set DATABASE_URL (local Postgres or Supabase) and ENGINE_API_KEY
+cd engine && sportsintel init-db && sportsintel ingest nfl && sportsintel backtest NFL && sportsintel deploy NFL
+sportsintel serve                           # API on :8000  (docs at http://localhost:8000/docs)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+cd .. && npm ci && cp .env.web.example .env.local   # fill in the same ENGINE_API_KEY + password + secret
+npm run dev                                 # dashboard on :3000
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Tests: `cd engine && pytest` (fast unit and infrastructure tests). `SI_TEST_MODE=integration pytest` runs the full-data tests (look-ahead checks, cross-source box-score checks, live provider connection) against the populated database.
